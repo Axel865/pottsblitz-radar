@@ -298,14 +298,15 @@ def render_tier_mosaic(frame, zoom, xt0, yt0, xt1, yt1, snow=None):
     return colorize(dbz, valid, h, w, snow_frac)
 
 
-# Below ~9.8 dBZ is less than 0.15 mm/h (Marshall-Palmer, Z = 200 R^1.6) — the
-# pale-blue haze that is mostly drizzle-at-best and radar clutter (ground
-# echoes, wind farms, fog). One threshold for everything: tiles, nowcast,
-# app bar, widgets (0.15 mm/h). Was 7 dBZ, then 12 dBZ (0.2 mm/h). Not
-# drawn at all; fade in over the next few dBZ so the edge of a rain area
-# stays soft instead of a hard cut.
-MIN_DBZ = 9.8
-FADE_DBZ = 4.0
+# Below 7 dBZ is less than 0.1 mm/h (Marshall-Palmer, Z = 200 R^1.6) — drizzle
+# at best and radar clutter (ground echoes, wind farms, fog). One threshold
+# for everything: tiles, nowcast, OPERA, app bar, widgets (0.1 mm/h). History:
+# 7 dBZ -> 12 dBZ (0.2 mm/h) -> 9.8 dBZ (0.15 mm/h) -> 7 dBZ again (2026-12-09:
+# WetterOnline & co. show clearly more light-rain area, e.g. Munich +50 %).
+# Not drawn at all below it; fade in over the next few dBZ so the edge of a
+# rain area stays soft instead of a hard cut.
+MIN_DBZ = 7.0
+FADE_DBZ = 3.0
 
 
 def colorize(dbz, valid, h, w, snow_frac=None):
