@@ -193,32 +193,12 @@ FLOW_POOL = 2          # advected frames use a 2 km grid
 FLOW_NODE_PX = 32      # wind sampled every 32 px (= 64 km), interpolated between
 WIND_LEVEL = 700       # hPa
 WIND_FACTOR = 0.8      # rain systems move a bit slower than the 700 hPa wind
-ICON_EU_BASE = "https://opendata.dwd.de/weather/nwp/icon-eu/grib/"
 
 
 def _icon_eu_field(session, run, step, var, level):
-    import bz2
-    import eccodes
-    url = (f"{ICON_EU_BASE}{run:%H}/{var.lower()}/icon-eu_europe_regular-lat-lon_pressure-level_"
-           f"{run:%Y%m%d%H}_{step:03d}_{level}_{var}.grib2.bz2")
-    r = session.get(url, timeout=60)
-    r.raise_for_status()
-    h = eccodes.codes_new_from_message(bz2.decompress(r.content))
-    try:
-        g = {k: eccodes.codes_get(h, k) for k in (
-            "Ni", "Nj", "latitudeOfFirstGridPointInDegrees", "longitudeOfFirstGridPointInDegrees",
-            "iDirectionIncrementInDegrees", "jDirectionIncrementInDegrees", "jScansPositively")}
-        if not g["jScansPositively"]:
-            raise ValueError("unexpected ICON-EU scan order")
-        vals = eccodes.codes_get_values(h).astype(np.float32).reshape(g["Nj"], g["Ni"])
-    finally:
-        eccodes.codes_release(h)
-    lon0 = g["longitudeOfFirstGridPointInDegrees"]
-    if lon0 > 180:
-        lon0 -= 360
-    return vals, {"lat0": g["latitudeOfFirstGridPointInDegrees"], "lon0": lon0,
-                  "dlat": g["jDirectionIncrementInDegrees"], "dlon": g["iDirectionIncrementInDegrees"],
-                  "ni": g["Ni"], "nj": g["Nj"]}
+    """ICON-EU isobaric field (level in hPa) on a regular lat/lon grid; see dwd_native."""
+    import dwd_native
+    return dwd_native.fetch_field(session, "icon-eu", var, run, step, level_pa=level * 100)
 
 
 def icon_eu_wind(session, now_dt):

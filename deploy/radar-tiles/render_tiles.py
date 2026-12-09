@@ -372,37 +372,15 @@ def render_frame_tiles(frame, out_dir, frame_label, snow=None, opera=None, europ
     return n_written
 
 
-ICON_BASE = "https://opendata.dwd.de/weather/nwp/icon-d2/grib/"
 
 
 def fetch_icon_field(session, run_dt, step, var):
-    """One ICON-D2 single-level field on DWD's regular 0.02 deg lat/lon grid
+    """One ICON-D2 single-level field on a regular 0.02 deg lat/lon grid
     (rows south -> north). Returns (values[Nj, Ni] float32 with NaN for
-    missing, grid dict)."""
-    import bz2
-    import eccodes
-    run = run_dt.strftime("%Y%m%d%H")
-    url = (f"{ICON_BASE}{run_dt:%H}/{var}/"
-           f"icon-d2_germany_regular-lat-lon_single-level_{run}_{step:03d}_2d_{var}.grib2.bz2")
-    r = session.get(url, timeout=30)
-    r.raise_for_status()
-    h = eccodes.codes_new_from_message(bz2.decompress(r.content))
-    try:
-        ni, nj = eccodes.codes_get(h, "Ni"), eccodes.codes_get(h, "Nj")
-        lat0 = eccodes.codes_get(h, "latitudeOfFirstGridPointInDegrees")
-        lon0 = eccodes.codes_get(h, "longitudeOfFirstGridPointInDegrees")
-        dlat = eccodes.codes_get(h, "jDirectionIncrementInDegrees")
-        dlon = eccodes.codes_get(h, "iDirectionIncrementInDegrees")
-        if not eccodes.codes_get(h, "jScansPositively"):
-            raise ValueError("unexpected ICON-D2 scan order")
-        missing = eccodes.codes_get(h, "missingValue")
-        vals = eccodes.codes_get_values(h).astype(np.float32).reshape(nj, ni)
-    finally:
-        eccodes.codes_release(h)
-    vals[vals == missing] = np.nan
-    if lon0 > 180:
-        lon0 -= 360
-    return vals, {"lat0": lat0, "lon0": lon0, "dlat": dlat, "dlon": dlon, "ni": ni, "nj": nj}
+    missing, grid dict). DWD now only publishes the native triangular grid;
+    dwd_native regrids it (see there)."""
+    import dwd_native
+    return dwd_native.fetch_field(session, "icon-d2", var.upper(), run_dt, step, timeout=30)
 
 
 def wet_bulb_c(t_c, td_c):
@@ -531,36 +509,13 @@ class SnowField:
 
 
 
-ICON_EU_BASE = "https://opendata.dwd.de/weather/nwp/icon-eu/grib/"
 
 
 def fetch_icon_eu_field(session, run_dt, step, var):
-    """One ICON-EU single-level field on DWD's regular lat/lon grid
+    """One ICON-EU single-level field on a regular lat/lon grid
     (see fetch_icon_field for the ICON-D2 twin)."""
-    import bz2
-    import eccodes
-    run = run_dt.strftime("%Y%m%d%H")
-    url = (f"{ICON_EU_BASE}{run_dt:%H}/{var}/"
-           f"icon-eu_europe_regular-lat-lon_single-level_{run}_{step:03d}_{var.upper()}.grib2.bz2")
-    r = session.get(url, timeout=60)
-    r.raise_for_status()
-    h = eccodes.codes_new_from_message(bz2.decompress(r.content))
-    try:
-        ni, nj = eccodes.codes_get(h, "Ni"), eccodes.codes_get(h, "Nj")
-        lat0 = eccodes.codes_get(h, "latitudeOfFirstGridPointInDegrees")
-        lon0 = eccodes.codes_get(h, "longitudeOfFirstGridPointInDegrees")
-        dlat = eccodes.codes_get(h, "jDirectionIncrementInDegrees")
-        dlon = eccodes.codes_get(h, "iDirectionIncrementInDegrees")
-        if not eccodes.codes_get(h, "jScansPositively"):
-            raise ValueError("unexpected ICON-EU scan order")
-        missing = eccodes.codes_get(h, "missingValue")
-        vals = eccodes.codes_get_values(h).astype(np.float32).reshape(nj, ni)
-    finally:
-        eccodes.codes_release(h)
-    vals[vals == missing] = np.nan
-    if lon0 > 180:
-        lon0 -= 360
-    return vals, {"lat0": lat0, "lon0": lon0, "dlat": dlat, "dlon": dlon, "ni": ni, "nj": nj}
+    import dwd_native
+    return dwd_native.fetch_field(session, "icon-eu", var.upper(), run_dt, step)
 
 
 class SnowModelEU(SnowModel):
