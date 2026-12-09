@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  issues: write   # only to report a failed data source (see last step)
 
 # false: a run always gets to finish; a newer trigger queues instead of
 # cancelling the active run.
@@ -41,7 +42,7 @@ jobs:
         run: pip install -r deploy/radar-tiles/requirements.txt
 
       - name: Render tiles
-        run: python3 deploy/radar-tiles/render_tiles.py --out ./tiles --europe
+        run: python3 deploy/radar-tiles/render_tiles.py --out ./tiles --europe --status-file degraded.txt
 
       - name: Zip tiles
         run: cd tiles && zip -rq ../radar-tiles.zip . && cd ..
@@ -67,3 +68,30 @@ jobs:
           RESP=$(curl -fsS "https://www.emscherwetter.de/radar-tiles-run.php?t=$TRIGGER_TOKEN")
           echo "Response: $RESP"
           test "$RESP" = "ok"
+
+      # The tiles are still published when a model/data source is down (rain
+      # without snow beats no picture), so the run itself stays green. This
+      # step makes that visible: ONE issue (= one e-mail) while something is
+      # broken, closed automatically once everything is back. A missing
+      # degraded.txt (render step crashed) changes nothing - that run is red anyway.
+      - name: Report degraded data sources
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f degraded.txt ] || exit 0
+          TITLE="Radar: Datenquelle ausgefallen"
+          OPEN=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -s degraded.txt ]; then
+            while read -r line; do echo "::warning::$line"; done < degraded.txt
+            if [ -z "$OPEN" ]; then
+              { echo "In einem Lauf ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) waren Datenquellen nicht verfügbar."
+                echo "Das Radar wird trotzdem veröffentlicht, aber mit Einschränkungen (z. B. kein Schnee):"
+                echo; sed 's/^/- /' degraded.txt
+                echo; echo "Häufige Ursache: DWD hat Pfade/Dateinamen unter opendata.dwd.de geändert (siehe deploy/radar-tiles/dwd_native.py)."
+                echo "Dieses Issue schließt sich automatisch, sobald ein Lauf wieder alles findet."; } > body.md
+              gh issue create --title "$TITLE" --body-file body.md
+            fi
+          elif [ -n "$OPEN" ]; then
+            gh issue close "$OPEN" --comment "Alle Datenquellen sind wieder erreichbar."
+          fi

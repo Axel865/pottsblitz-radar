@@ -590,6 +590,15 @@ _OPERA = None      # europe.OperaArchive when running with --europe
 _FORECAST = None   # (Flow, pooled newest OPERA frame, its time) for the frames after "now"
 _WIND = None       # (u, v, grid) ICON-EU 700 hPa wind, also used for the movement arrow outside the DWD area
 _NOW_DT = None
+# Data sources that failed in this run. The picture is still published (rain
+# without snow beats no picture), but the workflow turns this into a GitHub
+# issue so a changed/removed DWD URL is noticed instead of failing silently.
+_DEGRADED = []
+
+
+def _degraded(message):
+    print(f"  DEGRADED: {message}")
+    _DEGRADED.append(message)
 _THREAD = threading.local()
 
 
@@ -634,6 +643,8 @@ def render_job(job):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, help="Output directory for the tile tree")
+    ap.add_argument("--status-file", help="Write one line per failed data source here "
+                    "(empty file = all fine); the workflow opens a GitHub issue from it")
     ap.add_argument("--europe", action="store_true",
                     help="also render Europe-wide tiles using the OPERA composite (see europe.py)")
     args = ap.parse_args()
@@ -686,11 +697,13 @@ def main():
         snow_fine = SnowModel(session, *t_span)
     except Exception as e:
         print(f"  snow detection unavailable ({e}) — drawing everything as rain")
+        _degraded(f"Snow detection (ICON-D2) unavailable, everything drawn as rain: {e}")
     if args.europe:
         try:
             snow_wide = SnowModelEU(session, *t_span)
         except Exception as e:
             print(f"  snow detection for Europe unavailable ({e})")
+            _degraded(f"Snow detection Europe (ICON-EU) unavailable: {e}")
     _SNOW = CombinedSnowModel(snow_fine, snow_wide) if (snow_fine or snow_wide) else None
     _NOW_DT = now_dt
     if args.europe:
@@ -706,8 +719,10 @@ def main():
                 print(f"  forecast outside the DWD area: OPERA {newest:%H:%M} moved with ICON-EU {run:%H} UTC 700 hPa wind")
             except Exception as e:
                 print(f"  no wind for the forecast ({e}) — frames after now show Germany only")
+                _degraded(f"ICON-EU wind unavailable, forecast frames show Germany only: {e}")
         except Exception as e:
             print(f"  OPERA unavailable ({e}) — Germany only")
+            _degraded(f"OPERA (Europe radar) unavailable, Germany only: {e}")
             _OPERA = None
     _LATEST_TAR, _OUT_DIR = latest_tar, args.out
     first, rest = jobs[0], jobs[1:]
@@ -768,6 +783,9 @@ def main():
             "europe": _OPERA is not None,
         }, fh)
 
+    if args.status_file:
+        with open(args.status_file, "w") as fh:
+            fh.write("".join(f"{m}\n" for m in _DEGRADED))
     print(f"Done. {total_tiles} tiles written to {args.out}")
 
 
